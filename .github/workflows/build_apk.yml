@@ -1,0 +1,61 @@
+name: Build MEDICARE Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Extract & Build MEDICARE APK
+        run: |
+          ZIP_FILE=$(find . -maxdepth 3 -name "*MEDICARE*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Mengekstrak arsip proyek: $ZIP_FILE"
+            rm -rf _medicare_src
+            unzip -o "$ZIP_FILE" -d _medicare_src
+            cd _medicare_src/flutter_android_app
+          elif [ -f "flutter_android_app/lib/main.dart" ]; then
+            cd flutter_android_app
+          elif [ -f "lib/main.dart" ]; then
+            echo "Menggunakan proyek di root repository"
+          else
+            echo "ERROR: File MEDICARE-v2.0-Android-Project.zip belum diunggah ke repository!"
+            exit 1
+          fi
+
+          grep -q "MedicareApp" lib/main.dart
+
+          sed -i 's/flutter_local_notifications:.*/flutter_local_notifications: 18.0.1/' pubspec.yaml
+          sed -i 's/shared_preferences:.*/shared_preferences: 2.3.5/' pubspec.yaml
+          sed -i 's/timezone:.*/timezone: 0.9.4/' pubspec.yaml
+
+          flutter create --platforms=android --org com.medicare.app --project-name medicare_app .
+          python3 android_overrides/patch_android_project.py
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/MEDICARE-v2.0-Android.apk"
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MEDICARE-v2.0-Android-APK
+          path: MEDICARE-v2.0-Android.apk
